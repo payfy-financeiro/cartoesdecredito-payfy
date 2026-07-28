@@ -2277,6 +2277,26 @@ Clique em "▶ Testar conexão" pra começar...
       <input type="password" id="login-password-signin" required autocomplete="current-password" placeholder="••••••••" style="width: 100%; padding: 10px 12px; border: 1px solid #D9DEE2; border-radius: 8px; font-size: 14px; margin-bottom: 18px; box-sizing: border-box;">
 
       <button type="submit" id="btn-login" style="width: 100%; padding: 12px; background: #3FAEAE; color: white; border: none; border-radius: 8px; font-size: 14px; font-weight: 700; cursor: pointer;">Entrar</button>
+
+      <div style="text-align: center; margin-top: 14px;">
+        <button type="button" id="btn-forgot-password" style="background: none; border: none; color: #2D8585; font-size: 12px; cursor: pointer; text-decoration: underline; padding: 4px 8px;">Esqueci minha senha</button>
+      </div>
+    </form>
+
+    <!-- Form Esqueci Senha -->
+    <form id="login-form-forgot" style="display: none;">
+      <div style="font-size: 13px; color: #4A5D67; margin-bottom: 14px; padding: 10px 12px; background: #E8F5F5; border-radius: 6px;">
+        Digite seu e-mail. Vamos te enviar um link pra criar uma senha nova.
+      </div>
+
+      <label style="display: block; font-size: 12px; color: #4A5D67; font-weight: 600; margin-bottom: 6px;">E-mail</label>
+      <input type="email" id="login-email-forgot" required autocomplete="email" placeholder="seu.email@payfy.io" style="width: 100%; padding: 10px 12px; border: 1px solid #D9DEE2; border-radius: 8px; font-size: 14px; margin-bottom: 18px; box-sizing: border-box;">
+
+      <button type="submit" id="btn-forgot-submit" style="width: 100%; padding: 12px; background: #3FAEAE; color: white; border: none; border-radius: 8px; font-size: 14px; font-weight: 700; cursor: pointer;">Enviar link de recuperação</button>
+
+      <div style="text-align: center; margin-top: 14px;">
+        <button type="button" id="btn-back-to-signin" style="background: none; border: none; color: #2D8585; font-size: 12px; cursor: pointer; text-decoration: underline; padding: 4px 8px;">← Voltar para o login</button>
+      </div>
     </form>
 
     <!-- Form Cadastro -->
@@ -7138,6 +7158,72 @@ function renderLancamentos() {
       if (row) openLaunchDetails(row.dataset.launch);
     });
   });
+
+  // Drag-and-drop de arquivos direto nas linhas da tabela
+  c.querySelectorAll('tr[data-launch]').forEach(row => {
+    let dragCount = 0;
+    row.addEventListener('dragenter', (e) => {
+      // Só reage se está arrastando arquivos (não outros elementos)
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      dragCount++;
+      row.style.outline = '2px dashed var(--teal)';
+      row.style.outlineOffset = '-2px';
+      row.style.background = 'var(--teal-light)';
+    });
+    row.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    });
+    row.addEventListener('dragleave', (e) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      dragCount--;
+      if (dragCount <= 0) {
+        dragCount = 0;
+        row.style.outline = '';
+        row.style.outlineOffset = '';
+        row.style.background = '';
+      }
+    });
+    row.addEventListener('drop', async (e) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      dragCount = 0;
+      row.style.outline = '';
+      row.style.outlineOffset = '';
+      row.style.background = '';
+
+      const lanId = row.dataset.launch;
+      const lan = state.lancamentos.find(x => x.id === lanId);
+      if (!lan) return;
+
+      // IOFs não recebem comprovante
+      if (lan.isIOF || isIOFmerchant(lan.merchant)) {
+        toast('IOFs não recebem comprovante', '');
+        return;
+      }
+
+      const files = [...(e.dataTransfer?.files || [])];
+      const validos = files.filter(f =>
+        f.type.startsWith('image/') || f.type === 'application/pdf'
+      );
+      if (validos.length === 0) {
+        if (files.length > 0) toast('Apenas imagens (JPG, PNG) ou PDFs são aceitos', 'error');
+        return;
+      }
+      if (validos.length < files.length) {
+        toast(`${validos.length} de ${files.length} arquivos aceitos`, '');
+      }
+
+      // Feedback visual: nome do fornecedor no toast
+      toast(`Anexando ${validos.length} arquivo(s) em "${lan.merchant}"...`, '');
+
+      for (const f of validos) {
+        await addComprovanteTo(lanId, f);
+      }
+    });
+  });
 }
 
 // ============================================================
@@ -7249,11 +7335,15 @@ function openLaunchDetails(id) {
       ` : `
         <div class="field full">
           <label>Comprovantes anexados (${comprovantes.length})</label>
-          <div id="comprovantes-gallery" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px;"></div>
-          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <input type="file" id="d-upload" accept="image/*,application/pdf" multiple style="display:none;">
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-upload-comp">📎 Anexar arquivo(s)</button>
-            <span style="font-size:11px; color:var(--text-muted);">Imagens (JPG, PNG) ou PDFs · você pode também colar com Ctrl+V</span>
+          <div id="comprovantes-dropzone" style="border: 2px dashed var(--border); border-radius: 10px; padding: 12px; transition: all 0.2s;">
+            <div id="comprovantes-gallery" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px;"></div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content: space-between;">
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <input type="file" id="d-upload" accept="image/*,application/pdf" multiple style="display:none;">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-upload-comp">📎 Anexar arquivo(s)</button>
+              </div>
+              <span style="font-size:11px; color:var(--text-muted);">📁 <strong>Arraste arquivos aqui</strong> · ou clique · ou cole (Ctrl+V)</span>
+            </div>
           </div>
         </div>
       `}
@@ -7310,6 +7400,51 @@ function openLaunchDetails(id) {
       for (const f of files) await addComprovante(f);
       e.target.value = '';
     });
+
+    // Drag-and-drop no modal
+    const dropzone = $('comprovantes-dropzone');
+    if (dropzone) {
+      let dragCount = 0;
+      dropzone.addEventListener('dragenter', (e) => {
+        e.preventDefault();
+        dragCount++;
+        dropzone.style.borderColor = 'var(--teal)';
+        dropzone.style.background = 'var(--teal-light)';
+      });
+      dropzone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      });
+      dropzone.addEventListener('dragleave', (e) => {
+        e.preventDefault();
+        dragCount--;
+        if (dragCount <= 0) {
+          dragCount = 0;
+          dropzone.style.borderColor = '';
+          dropzone.style.background = '';
+        }
+      });
+      dropzone.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        dragCount = 0;
+        dropzone.style.borderColor = '';
+        dropzone.style.background = '';
+        const files = [...(e.dataTransfer?.files || [])];
+        const validos = files.filter(f =>
+          f.type.startsWith('image/') || f.type === 'application/pdf'
+        );
+        if (validos.length === 0) {
+          if (files.length > 0) {
+            toast('Apenas imagens (JPG, PNG) ou PDFs são aceitos', 'error');
+          }
+          return;
+        }
+        if (validos.length < files.length) {
+          toast(`${validos.length} de ${files.length} arquivos aceitos (só imagens/PDF)`, '');
+        }
+        for (const f of validos) await addComprovante(f);
+      });
+    }
   }
 
   // Toggle "em nome da Payfy" (só se a seção existir, ou seja, não-IOF)
@@ -7564,7 +7699,12 @@ async function renderComprovantesGallery() {
 }
 
 async function addComprovante(file) {
-  const l = state.lancamentos.find(x => x.id === state.currentLaunchId);
+  // Wrapper que usa o lançamento atualmente aberto no modal
+  return addComprovanteTo(state.currentLaunchId, file);
+}
+
+async function addComprovanteTo(lanId, file) {
+  const l = state.lancamentos.find(x => x.id === lanId);
   if (!l) return;
   if (!l.comprovantes) l.comprovantes = [];
 
@@ -7592,8 +7732,11 @@ async function addComprovante(file) {
     // Quando anexa o primeiro, sugere status "vinculado"
     if (l.comprovantes.length === 1 && l.status === 'pendente') {
       l.status = 'vinculado';
-      const sel = $('d-status');
-      if (sel) sel.value = 'vinculado';
+      // Se o modal está aberto pra ESSE lançamento, atualiza o select
+      if (state.currentLaunchId === lanId) {
+        const sel = $('d-status');
+        if (sel) sel.value = 'vinculado';
+      }
     }
 
     // Persistência local
@@ -7611,10 +7754,18 @@ async function addComprovante(file) {
       }
     }
 
-    renderComprovantesGallery();
-    const label = $('comprovantes-gallery').previousElementSibling;
-    if (label) label.textContent = `Comprovantes anexados (${l.comprovantes.length})`;
-    toast(`Comprovante anexado`, 'success');
+    // Se o modal está aberto pra ESSE lançamento, atualiza a galeria
+    if (state.currentLaunchId === lanId && $('comprovantes-gallery')) {
+      renderComprovantesGallery();
+      const label = $('comprovantes-gallery').previousElementSibling;
+      if (label) label.textContent = `Comprovantes anexados (${l.comprovantes.length})`;
+    }
+
+    // Atualiza a tabela pra refletir novo status/count
+    if (typeof renderLancamentos === 'function') renderLancamentos();
+    if (typeof renderAll === 'function') renderAll();
+
+    toast(`Comprovante anexado em "${l.merchant}"`, 'success');
   } catch (e) {
     console.error(e);
     toast('Erro ao anexar arquivo: ' + e.message, 'error');
@@ -8967,6 +9118,75 @@ async function doSignUp(email, password) {
   }
 }
 
+// Envia e-mail de recuperação de senha
+async function doForgotPassword(email) {
+  const client = initSupabase();
+  if (!client) {
+    showLoginMessage('Sistema indisponível. Recarregue a página.', 'error');
+    return;
+  }
+  hideLoginMessage();
+  showLoginMessage('Enviando link de recuperação...', 'info');
+
+  try {
+    // redirectTo: pra onde o link no e-mail leva (volta pro app com hash de recovery)
+    const redirectUrl = window.location.origin + window.location.pathname;
+    const { error } = await client.auth.resetPasswordForEmail(email, {
+      redirectTo: redirectUrl
+    });
+    if (error) {
+      showLoginMessage(error.message, 'error');
+      return;
+    }
+    showLoginMessage('✓ E-mail enviado! Confira sua caixa de entrada (e a pasta de spam). Clique no link pra criar uma senha nova.', 'success');
+  } catch (e) {
+    showLoginMessage('Erro inesperado: ' + e.message, 'error');
+  }
+}
+
+// Detecta se a URL tem token de recovery (vindo do e-mail de redefinição)
+// Se tiver, abre o modal de "criar nova senha"
+async function checkPasswordRecoveryToken() {
+  const hash = window.location.hash || '';
+  const search = window.location.search || '';
+  // Supabase envia tokens via hash (#access_token=...&type=recovery) ou query (?...&type=recovery)
+  if (hash.includes('type=recovery') || search.includes('type=recovery') || hash.includes('access_token')) {
+    // Aguarda processar o token automaticamente
+    const client = initSupabase();
+    if (!client) return false;
+    // Aguarda alguns instantes pro Supabase processar a sessão
+    await new Promise(r => setTimeout(r, 500));
+    const { data: { session } } = await client.auth.getSession();
+    if (session) {
+      // Está logado com token de recovery, mostra prompt pra nova senha
+      const newPwd = prompt('Digite sua NOVA senha (mínimo 6 caracteres):');
+      if (!newPwd || newPwd.length < 6) {
+        alert('Senha precisa ter ao menos 6 caracteres. Você pode tentar de novo clicando em "Esqueci minha senha" na tela de login.');
+        await client.auth.signOut();
+        window.location.href = window.location.origin + window.location.pathname;
+        return true;
+      }
+      const confirmPwd = prompt('Confirme a nova senha:');
+      if (newPwd !== confirmPwd) {
+        alert('Senhas não conferem. Tente novamente clicando em "Esqueci minha senha".');
+        await client.auth.signOut();
+        window.location.href = window.location.origin + window.location.pathname;
+        return true;
+      }
+      const { error } = await client.auth.updateUser({ password: newPwd });
+      if (error) {
+        alert('Erro ao atualizar senha: ' + error.message);
+        return false;
+      }
+      alert('✓ Senha atualizada! Você já está logado.');
+      // Limpa hash da URL e recarrega normalmente
+      window.location.href = window.location.origin + window.location.pathname;
+      return true;
+    }
+  }
+  return false;
+}
+
 async function doSignOut() {
   if (!confirm('Sair da conta? Você precisará entrar de novo na próxima vez.')) return;
   const client = initSupabase();
@@ -8983,6 +9203,7 @@ async function doSignOut() {
 // Troca abas (signin/signup)
 function switchLoginTab(tab) {
   hideLoginMessage();
+  // Tabs visíveis só pra signin e signup (forgot é uma sub-tela do signin)
   document.querySelectorAll('.login-tab').forEach(b => {
     const active = b.dataset.loginTab === tab;
     b.classList.toggle('active', active);
@@ -8992,6 +9213,11 @@ function switchLoginTab(tab) {
   });
   document.getElementById('login-form-signin').style.display = tab === 'signin' ? 'block' : 'none';
   document.getElementById('login-form-signup').style.display = tab === 'signup' ? 'block' : 'none';
+  const forgotForm = document.getElementById('login-form-forgot');
+  if (forgotForm) forgotForm.style.display = tab === 'forgot' ? 'block' : 'none';
+  // Esconde as tabs principais quando está na tela de recuperação
+  const tabsContainer = document.querySelector('.login-tab')?.parentElement;
+  if (tabsContainer) tabsContainer.style.display = tab === 'forgot' ? 'none' : 'flex';
 }
 
 // ============================================================
@@ -9143,6 +9369,15 @@ async function supaCleanTests() {
 // INIT
 // ============================================================
 (async () => {
+  // Previne drop de arquivo na página inteira (evita que o navegador abra o arquivo)
+  // Só permite drop nas dropzones específicas (que fazem stopPropagation)
+  window.addEventListener('dragover', (e) => {
+    if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+  });
+  window.addEventListener('drop', (e) => {
+    if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+  });
+
   // 1. PRIMEIRO: verifica autenticação
   // Espera a lib do Supabase carregar (até 3s)
   let tentativas = 0;
@@ -9178,8 +9413,24 @@ async function supaCleanTests() {
     }
     await doSignUp(email, password);
   });
+  // Wire dos botões "Esqueci minha senha" + Voltar
+  const btnForgot = $('btn-forgot-password');
+  if (btnForgot) btnForgot.addEventListener('click', () => switchLoginTab('forgot'));
+  const btnBackSignin = $('btn-back-to-signin');
+  if (btnBackSignin) btnBackSignin.addEventListener('click', () => switchLoginTab('signin'));
+  const formForgot = document.getElementById('login-form-forgot');
+  if (formForgot) formForgot.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = $('login-email-forgot').value.trim();
+    if (!email) return;
+    await doForgotPassword(email);
+  });
   const btnLogout = $('btn-logout');
   if (btnLogout) btnLogout.addEventListener('click', doSignOut);
+
+  // Antes de checar sessão normal: verifica se veio com token de recovery
+  const isRecovery = await checkPasswordRecoveryToken();
+  if (isRecovery) return; // checkPasswordRecoveryToken já redireciona
 
   // Verifica sessão. Se não tiver, mostra login e PARA aqui.
   const user = await checkAuthSession();
