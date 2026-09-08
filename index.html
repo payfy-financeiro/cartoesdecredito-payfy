@@ -2665,15 +2665,39 @@ async function loadAllFromSupabase() {
   }
 
   try {
-    // Carrega em paralelo pra ser mais rápido
-    const [cartRes, respRes, ccRes, batchRes, lanRes, compRes] = await Promise.all([
-      client.from('cartoes').select('*').order('nome'),
-      client.from('responsaveis').select('*').order('nome'),
-      client.from('centros_custo').select('*').order('nome'),
-      client.from('import_batches').select('*').order('imported_at', { ascending: false }),
-      client.from('lancamentos').select('*').order('date', { ascending: false }),
-      client.from('comprovantes').select('*')
+    // Helper: carrega TODAS as linhas de uma tabela usando paginação
+    // (Supabase tem limite padrão de 1000 linhas por query)
+    async function loadAllRows(query, pageSize = 1000) {
+      let all = [];
+      let from = 0;
+      while (true) {
+        const { data, error } = await query.range(from, from + pageSize - 1);
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+        all = all.concat(data);
+        if (data.length < pageSize) break;
+        from += pageSize;
+      }
+      return all;
+    }
+
+    // Carrega em paralelo, mas cada um com paginação pra pegar tudo
+    const [cartData, respData, ccData, batchData, lanData, compData] = await Promise.all([
+      loadAllRows(client.from('cartoes').select('*').order('nome')),
+      loadAllRows(client.from('responsaveis').select('*').order('nome')),
+      loadAllRows(client.from('centros_custo').select('*').order('nome')),
+      loadAllRows(client.from('import_batches').select('*').order('imported_at', { ascending: false })),
+      loadAllRows(client.from('lancamentos').select('*').order('date', { ascending: false })),
+      loadAllRows(client.from('comprovantes').select('*'))
     ]);
+
+    // Adapta ao formato antigo (que usava .data / .error)
+    const cartRes = { data: cartData, error: null };
+    const respRes = { data: respData, error: null };
+    const ccRes = { data: ccData, error: null };
+    const batchRes = { data: batchData, error: null };
+    const lanRes = { data: lanData, error: null };
+    const compRes = { data: compData, error: null };
 
     if (cartRes.error) throw new Error(`cartoes: ${cartRes.error.message}`);
     if (respRes.error) throw new Error(`responsaveis: ${respRes.error.message}`);
@@ -2681,6 +2705,8 @@ async function loadAllFromSupabase() {
     if (batchRes.error) throw new Error(`batches: ${batchRes.error.message}`);
     if (lanRes.error) throw new Error(`lancamentos: ${lanRes.error.message}`);
     if (compRes.error) throw new Error(`comprovantes: ${compRes.error.message}`);
+
+    console.log(`✓ Carregado do Supabase: ${cartData.length} cartões, ${respData.length} responsáveis, ${ccData.length} CCs, ${batchData.length} lotes, ${lanData.length} lançamentos, ${compData.length} comprovantes`);
 
     // Mapeia snake_case → camelCase
     state.cartoes = (cartRes.data || []).map(c => ({
@@ -2764,7 +2790,7 @@ async function loadAllFromSupabase() {
       createdAt: l.created_at ? new Date(l.created_at).getTime() : Date.now()
     }));
 
-    console.log(`✓ Carregado do Supabase: ${state.cartoes.length} cartões, ${state.lancamentos.length} lançamentos, ${(compRes.data || []).length} comprovantes`);
+    // (log de contagem foi movido pra logo depois do load pra debug precoce)
 
   } catch (e) {
     console.error('Erro ao carregar do Supabase:', e);
