@@ -6984,16 +6984,24 @@ function applyValueWithAutoFill(lan, field, newValue, fieldKey) {
   // Aplica nos vazios silenciosamente
   for (const o of emptyOnes) o[field] = newValue;
 
+  // Track lançamentos alterados pra sincronizar com Supabase
+  const alterados = [lan, ...emptyOnes];
+
   // Sobrescrever os com valor diferente? Pergunta.
   const closeAndFinish = () => {
     persistLancamentos();
+    // Sync Supabase
+    if (getDataMode() === 'supabase') {
+      persistLancamentosBatch(alterados).then(r => {
+        if (!r.ok) toast('⚠ Erro ao sincronizar: ' + r.error, 'error');
+      });
+    }
     closePopover();
     renderAll();
     refreshSelects();
   };
 
   if (differentOnes.length > 0) {
-    // Aguarda confirmação antes de fechar popover (renderiza UI temporária)
     const fieldLabel = (EDITABLE_FIELDS[fieldKey] && EDITABLE_FIELDS[fieldKey].label) || field;
     const fornecedor = lan.merchant;
     const msg = `Atualizar "${fieldLabel}" para "${newValue || '(vazio)'}" em outras ${differentOnes.length} linha(s) de "${fornecedor}" que já tinham outro valor?\n\n` +
@@ -7002,7 +7010,10 @@ function applyValueWithAutoFill(lan, field, newValue, fieldKey) {
                 `• Clique Cancelar para manter os valores existentes.`;
     const overwrite = confirm(msg);
     if (overwrite) {
-      for (const o of differentOnes) o[field] = newValue;
+      for (const o of differentOnes) {
+        o[field] = newValue;
+        alterados.push(o);
+      }
       toast(`Aplicado em ${emptyOnes.length + differentOnes.length + 1} lançamento(s)`, 'success');
     } else if (emptyOnes.length > 0) {
       toast(`Aplicado em ${emptyOnes.length + 1} lançamento(s) vazios`, 'success');
@@ -7914,6 +7925,7 @@ $('btn-save-details').addEventListener('click', async () => {
 
   // Auto-fill silencioso em vazios do mesmo fornecedor (sem perguntar pra não chatear)
   let filledTotal = 0;
+  const propagatedLans = []; // rastreia quais lançamentos foram alterados por propagação (pra sincronizar depois)
   if (l.merchant) {
     const key = merchantKey(l.merchant);
     const sameVendor = state.lancamentos.filter(o =>
@@ -7928,12 +7940,33 @@ $('btn-save-details').addEventListener('click', async () => {
         if (!o[field]) {
           o[field] = newValue;
           filledTotal++;
+          if (!propagatedLans.includes(o)) propagatedLans.push(o);
         }
       }
     }
   }
 
   persistLancamentos();
+
+  // ─── Sincroniza com Supabase (o lançamento editado + propagados) ───
+  if (getDataMode() === 'supabase') {
+    (async () => {
+      // Salva o lançamento principal
+      const r1 = await persistLancamento(l, 'upsert');
+      if (!r1.ok) {
+        toast('⚠ Erro ao sincronizar edição: ' + r1.error, 'error');
+        return;
+      }
+      // Salva os propagados em lote (se houver)
+      if (propagatedLans.length > 0) {
+        const r2 = await persistLancamentosBatch(propagatedLans);
+        if (!r2.ok) {
+          toast('⚠ Erro ao sincronizar propagação: ' + r2.error, 'error');
+        }
+      }
+    })();
+  }
+
   $('modal-details').classList.remove('open');
   refreshSelects();
   renderAll();
