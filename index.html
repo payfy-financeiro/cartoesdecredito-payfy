@@ -2987,11 +2987,13 @@ function normalizeToOption(dimKey, value) {
   // Mapeamentos manuais comuns (caso suas planilhas usem nomes próximos mas não idênticos)
   const aliases = {
     cc: {
-      'vendas/mkt': 'Comercial & Marketing',
-      'vendas e marketing': 'Comercial & Marketing',
-      'comercial e marketing': 'Comercial & Marketing',
-      'comercial': 'Comercial & Marketing',
-      'marketing': 'Comercial & Marketing',
+      // "Comercial & Marketing" foi dividido em Marketing e Growth/Vendas (dez/2026).
+      // Valores antigos ("Comercial & Marketing" etc.) não são convertidos: ficam como legado.
+      'mkt': 'Marketing',
+      'growth': 'Growth/Vendas',
+      'vendas': 'Growth/Vendas',
+      'growth / vendas': 'Growth/Vendas',
+      'growth e vendas': 'Growth/Vendas',
       'produto (tecnologia)': 'Produto',
       'produto/tecnologia': 'Produto',
       'tecnologia': 'Produto'
@@ -6536,7 +6538,7 @@ const DIMENSIONS = {
 // Opções fixas para os selects (valores controlados)
 const OPTIONS = {
   tipo: ['Custo', 'Despesa', 'Investimento', '-'],
-  cc: ['Administrativo', 'Comercial & Marketing', 'Produto', 'CS', '-'],
+  cc: ['Administrativo', 'Marketing', 'Growth/Vendas', 'Produto', 'CS', '-'],
   fluxo: [
     'Despesas Diretas (Produto/Tecnologia)',
     'Despesas de Vendas & Marketing',
